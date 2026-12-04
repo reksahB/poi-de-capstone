@@ -1,0 +1,10 @@
+version: 2
+sources:
+  - name: bronze
+    database: poi_db
+    schema: bronze
+    tables:
+      - name: supplier_a_raw
+      - name: supplier_b_raw
+      - name: production_poi
+      - name: supplier_priority
