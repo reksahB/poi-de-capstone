@@ -37,5 +37,7 @@ models:
       +materialized: table
     marts:
       +materialized: table
+    seeds:
+      +materialized: table
 
    

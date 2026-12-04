@@ -8,3 +8,4 @@ sources:
       - name: supplier_b_raw
       - name: production_poi
       - name: supplier_priority
+      - name: delivery_metadata

@@ -1,0 +1,6 @@
+supplier_category,category_id
+cafe,CAT_CAFE
+restaurant,CAT_RESTAURANT
+hotel,CAT_HOTEL
+pharmacy,CAT_PHARMACY
+school,CAT_SCHOOL
