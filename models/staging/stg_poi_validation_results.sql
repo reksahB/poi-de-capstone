@@ -6,8 +6,9 @@ WITH validated AS (
         IFF((
             latitude_txt IS NOT NULL
             AND (TRY_TO_DOUBLE(latitude_txt) BETWEEN -90 AND 90)
-            AND longitude_txt IS NOT NULL AND (TRY_TO_DOUBLE(longitude_txt) BETWEEN -180 AND 180)
-        ), TRUE, FALSE) AS coordinates_ok,
+            AND longitude_txt IS NOT NULL AND
+             (TRY_TO_DOUBLE(longitude_txt) BETWEEN -180 AND 180)
+            ), TRUE, FALSE) AS coordinates_ok,
         IFF(
             Business_status IS NOT NULL
             AND Business_status IN ('active', 'closed', 'temporarily_closed'),
