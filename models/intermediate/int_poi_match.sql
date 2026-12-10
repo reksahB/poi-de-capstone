@@ -5,6 +5,7 @@ WITH supplier_grid as (
         supplier_poi_id,
         supplier,
         name,
+        name_normalized,
         FLOOR(TRY_TO_DOUBLE(latitude_txt) * 1000) as grid_lat,
         FLOOR(TRY_TO_DOUBLE(longitude_txt) * 1000) as grid_lon
     /* -- Hexagon pattern mgrid in prod
@@ -30,6 +31,7 @@ sup_expanded as (
         s.supplier_poi_id,
         s.supplier,
         s.name,
+        s.name_normalized,
         s.grid_lat,
         s.grid_lon,
         s.grid_lat + o.dlat as search_lat,
@@ -51,6 +53,7 @@ prod_grid as (
 SELECT
     s.supplier_poi_id,
     s.name as supplier_name,
+    s.name_normalized as supplier_name_normalized,
     s.supplier,
     p.production_poi_id,
     p.name as production_name,
@@ -58,10 +61,15 @@ SELECT
     s.grid_lat,
     s.grid_lon,
     p.prod_grid_lat,
-    p.prod_grid_lon
+    p.prod_grid_lon,
+    JAROWINKLER_SIMILARITY(s.name_normalized, p.name_normalized) as jaro_score,
+    IFF(jaro_score IS NULL, 'not_compared' ,IFF(jaro_score>=85,'confirmed',IFF(jaro_score >=70 AND jaro_score<85, 'review','no_match'))) AS match_status
 FROM
     sup_expanded s
-JOIN prod_grid p
+LEFT JOIN prod_grid p
     ON
         s.search_lat = p.prod_grid_lat
         AND s.search_lon = p.prod_grid_lon
+QUALIFY ROW_NUMBER() OVER(
+    PARTITION BY s.supplier_poi_id ORDER BY jaro_score DESC NULLS LAST
+) = 1
