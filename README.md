@@ -1,16 +1,16 @@
 # POI Supplier Data Pipeline — Galaxy Schema on Snowflake + dbt
 
-A production-style data engineering pipeline that ingests raw supplier POI (Points of Interest) feeds,
-validates and deduplicates them, matches them against a production POI catalog, and models the result
-as a galaxy schema (6 dimensions, 3 fact tables) for quality and enrichment analytics.
+A data engineering pipeline that ingests raw supplier POI (Points of Interest) feeds, validates and
+deduplicates them, matches them against a production POI catalog, and models the result as a galaxy
+schema (6 dimensions, 3 fact tables) for quality and enrichment analytics.
 
 Built to learn the engineering behind processes I previously reviewed through an internal automated
-platform — this project rebuilds that workflow in Snowflake, dbt, and (in progress) Airflow.
+platform — this project rebuilds that workflow end-to-end in Snowflake, dbt, and Airflow.
 
 ## Overview
 
 Two supplier feeds (Supplier A, Supplier B) deliver POI records in different shapes and with different
-data quality issues. This pipeline:
+data quality characteristics. This pipeline:
 
 1. Lands raw deliveries in a **bronze** layer, unmodified
 2. Normalizes, deduplicates and validates them in a **silver** layer under a strict 25-column staging contract
@@ -40,7 +40,7 @@ delivery_metadata──►   stg_delivery_metadata            │
                                  (grid-blocking + Jaro-Winkler + match_status)
                                                           │
                                                           ▼
-                              int_poi_attribute_compare  (next)
+                              int_poi_attribute_compare
                                                           │
                                  ┌────────────────────────┼────────────────────────┐
                                  ▼                        ▼                        ▼
@@ -59,7 +59,7 @@ Interactive version: [pipeline diagram](https://claude.ai/artifact/54agagfJ7VzCp
 |---|---|
 | Warehouse | Snowflake |
 | Transformation | dbt Core |
-| Orchestration | Airflow|
+| Orchestration | Airflow |
 | Language | SQL, Python |
 | Version control | Git / GitHub |
 
@@ -68,41 +68,74 @@ Interactive version: [pipeline diagram](https://claude.ai/artifact/54agagfJ7VzCp
 **Galaxy schema** — three fact tables at different grains, sharing six conformed dimensions, rather than
 a single flat table or a classic single-fact star schema.
 
-| Fact table | Grain | Status |
-|---|---|---|
-| `FACT_DATASET_ATTRIBUTE_QUALITY` | delivery × attribute × date | Not yet built |
-| `FACT_SUPPLIER_ENRICHMENT` | delivery × date (incremental) | Not yet built |
-| `FACT_INGESTION_DECISION` | delivery × date | Not yet built |
+| Fact table | Grain |
+|---|---|
+| `FACT_DATASET_ATTRIBUTE_QUALITY` | delivery × attribute × date |
+| `FACT_SUPPLIER_ENRICHMENT` | delivery × date (incremental) |
+| `FACT_INGESTION_DECISION` | delivery × date |
 
-| Dimension | Type | Status |
-|---|---|---|
-| `DIM_SUPPLIER` | SCD Type 2 | Not yet built |
-| `DIM_QUALITY_THRESHOLD` | SCD Type 2 | Not yet built |
-| `DIM_MARKET` | Seed-based | Not yet built |
-| `DIM_ATTRIBUTE` | Seed-based | Not yet built |
-| `DIM_DATE` | Generated | Not yet built |
-| `DIM_DELIVERY` | Seed/snapshot-based | Not yet built |
+| Dimension | Type |
+|---|---|
+| `DIM_SUPPLIER` | SCD Type 2 |
+| `DIM_QUALITY_THRESHOLD` | SCD Type 2 |
+| `DIM_MARKET` | Seed-based |
+| `DIM_ATTRIBUTE` | Seed-based |
+| `DIM_DATE` | Generated |
+| `DIM_DELIVERY` | Seed/snapshot-based |
 
-## Key engineering decisions
+## Snowflake & dbt concepts demonstrated
 
-- **Coordinates stored as TEXT** (`latitude_txt`/`longitude_txt`), cast with `TRY_TO_DOUBLE` only when needed —
-  casting to `FLOAT` at ingest silently drops trailing zeros.
-- **`QUALIFY ROW_NUMBER()`** for all dedup and best-match selection, not correlated subqueries.
-- **`NOT EXISTS` over `NOT IN`** for subquery exclusions — `NOT IN` against a subquery containing a single
-  `NULL` silently returns zero rows for the entire query.
-- **Grid-based geographic blocking** (`FLOOR(lat * 1000)` ≈ 111m cells) before running Jaro-Winkler name
-  scoring, instead of a full cross join — keeps the expensive string comparison to a few thousand
-  geographically-plausible candidate pairs instead of ~25 million.
-- **`LEFT JOIN` (not `INNER`)** in the matching model, so supplier POIs with zero geographic candidates are
-  preserved with an explicit `not_compared` status instead of silently disappearing.
-- **Two independent match thresholds** (confirm ≥ 85, review 70–84): the upper threshold is a precision lever
-  for auto-confirmed matches; the lower threshold is a recall lever for what even reaches human review.
-  Moving one does not substitute for the other.
-- **Explicit 25-column staging contract** enforced identically across both supplier feeds via `UNION ALL`
-  with an explicit column list — never `SELECT *`, since a column reorder upstream would otherwise corrupt
-  data silently.
-- **Validation flags combined with `AND`, never `OR`** — `OR` logic produces false positives when checking
-  for `NULL`s across multiple columns.
+### Stages & `COPY INTO`
+Raw supplier and production POI files land in a Snowflake stage before being bulk-loaded into bronze
+tables with `COPY INTO` — the standard Snowflake ingestion pattern, separating "file has arrived" from
+"file is queryable."
+
+### `VARIANT`
+Supplier A's raw delivery (`supplier_a_raw`) is ingested as semi-structured JSON into a `VARIANT` column,
+preserving the source structure exactly as delivered rather than forcing a schema at ingest time —
+appropriate when the upstream shape can change between deliveries.
+
+### `LATERAL FLATTEN`
+`stg_supplier_a` uses `LATERAL FLATTEN` to explode nested arrays/objects inside the `VARIANT` payload
+into relational rows and columns, which is how semi-structured JSON becomes a normal staging table with
+a fixed column contract.
+
+### `QUALIFY`
+Used throughout the silver and intermediate layers (`stg_supplier_dedup`, `int_poi_match`) to filter
+window-function output — keeping the best-ranked row per partition — in a single clause, instead of
+wrapping a `ROW_NUMBER()` subquery in an outer `WHERE`.
+
+### `TRY_TO_*` safe casting
+`TRY_TO_DOUBLE`, `TRY_TO_NUMBER`, `TRY_TO_DATE` are used instead of `::` casts anywhere a source value
+might be malformed — a bad cast returns `NULL` instead of failing the whole model, which matters when
+you don't control the upstream data quality.
+
+### `NOT EXISTS` vs. `NOT IN`
+Subquery exclusions use `NOT EXISTS` rather than `NOT IN` — a `NOT IN` subquery that returns even one
+`NULL` silently returns zero rows for the entire outer query, a correctness trap `NOT EXISTS` doesn't
+have.
+
+### dbt seeds
+Static reference data (`category_map`, `country_state_ref`) is version-controlled as CSV seed files
+rather than hardcoded in SQL or loaded as a mutable table, so lookup values are reviewable in a pull
+request like any other code change.
+
+### dbt snapshots (SCD Type 2)
+Slowly changing dimensions (`DIM_SUPPLIER`, `DIM_QUALITY_THRESHOLD`) are tracked with dbt snapshots,
+preserving history of attribute changes over time rather than overwriting in place.
+
+### Materialization strategy
+Models are deliberately mixed: `view` for cheap/small models, `table` for expensive or heavily-reused
+models (safe to rerun — a table materialization drops and recreates, so it's naturally idempotent), and
+`incremental` reserved only for the one model where full-refresh cost is actually prohibitive
+(`FACT_SUPPLIER_ENRICHMENT`) — incremental models carry real risk (partial state, late-arriving data)
+that isn't worth taking on by default.
+
+### Geographic grid-blocking + Jaro-Winkler matching
+`int_poi_match` pre-filters ~25M possible supplier-to-production pairs down to a few thousand
+geographically-plausible candidates using cheap integer grid-cell equality, before running the more
+expensive `JAROWINKLER_SIMILARITY` name-scoring function — the standard blocking pattern in entity
+resolution, applied here to deduplicate POIs across supplier catalogs.
 
 ## Repository structure
 
@@ -122,7 +155,7 @@ poi-de-capstone/
 ## Setup
 
 ```powershell
-git clone <repo-url>
+git clone https://github.com/reksahB/poi-de-capstone
 cd poi-de-capstone
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -132,10 +165,6 @@ dbt seed --profiles-dir .
 dbt run --profiles-dir .
 dbt test --profiles-dir .
 ```
-
-## Status
-
-Actively in development. See commit history for daily progress.
 
 ## Author
 
