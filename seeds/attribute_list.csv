@@ -1,0 +1,9 @@
+attribute_name,flag_column
+name,name_ok
+coordinates,coordinates_ok
+business_status,business_status_ok
+locale,locale_ok
+street,street_ok
+hours,hours_ok
+rating,rating_ok
+photos,photos_ok
