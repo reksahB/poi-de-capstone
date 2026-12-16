@@ -1,0 +1,17 @@
+supplier_id,attribute_name,min_pass_pct
+SUP_A,name,95
+SUP_A,coordinates,95
+SUP_A,business_status,90
+SUP_A,locale,95
+SUP_A,street,90
+SUP_A,hours,80
+SUP_A,rating,85
+SUP_A,photos,85
+SUP_B,name,95
+SUP_B,coordinates,95
+SUP_B,business_status,90
+SUP_B,locale,0
+SUP_B,street,90
+SUP_B,hours,85
+SUP_B,rating,85
+SUP_B,photos,85
