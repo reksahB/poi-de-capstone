@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: fact_ingestion_decision
+    columns:
+      - name: delivery_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_delivery')
+                field: delivery_key
+      - name: final_decision
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['ACCEPT', 'REVIEW', 'REJECT']
+      - name: market_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_market')
+                field: market_key
+      - name: supplier_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_supplier')
+                field: supplier_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+  - name: fact_dataset_attribute_quality
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - delivery_key
+              - attribute_key
+    columns:
+      - name: quality_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['PASS', 'FAIL']
