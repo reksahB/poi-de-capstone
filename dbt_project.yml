@@ -37,3 +37,5 @@ models:
     marts:
       +materialized: table
       +schema: gold
+flags:
+  require_generic_test_arguments_property: true
