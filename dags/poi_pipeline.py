@@ -17,3 +17,20 @@ with DAG(
         task_id="dbt_stg",
         bash_command=f"{DBT} run --select staging",
     )
+    dbt_int = BashOperator(
+        task_id="dbt_int",
+        bash_command=f"{DBT} run --select intermediate",
+    )
+    dbt_snap = BashOperator(
+        task_id = "dbt_snap",
+        bash_command = f"{DBT} snapshot",
+    )
+    dbt_marts = BashOperator(
+        task_id="dbt_marts",
+        bash_command=f"{DBT} run --select marts",
+    )
+    dbt_test = BashOperator(
+        task_id = "dbt_test",
+        bash_command = f"{DBT} test",
+    )
+    dbt_stg >> dbt_int >> dbt_snap >> dbt_marts >> dbt_test
