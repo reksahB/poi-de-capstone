@@ -53,3 +53,35 @@ models:
           - accepted_values:
               arguments:
                 values: ['PASS', 'FAIL']
+
+  - name: fact_supplier_enrichment
+    columns:
+      - name: delivery_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_delivery')
+                field: delivery_key
+      - name: supplier_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_supplier')
+                field: supplier_key
+      - name: market_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_market')
+                field: market_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
