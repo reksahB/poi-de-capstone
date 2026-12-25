@@ -20,38 +20,22 @@ data quality characteristics. This pipeline:
 
 ## Architecture
 
-```
-Bronze (raw)          Silver (staging)              Gold (marts)
-─────────────         ──────────────────             ─────────────
-supplier_a_raw   ──►   stg_supplier_a   ─┐
-supplier_b_raw   ──►   stg_supplier_b   ─┼─► stg_supplier_base ─► stg_supplier_rich
-production_poi   ──►   stg_production_poi│      (UNION ALL)         (+ category_id)
-delivery_metadata──►   stg_delivery_metadata            │
-                                                          ▼
-                                              stg_supplier_dedup
-                                          (QUALIFY, within-supplier dedup)
-                                                          │
-                                                          ▼
-                                          stg_poi_validation_results
-                                              (8 quality flags)
-                                                          │
-                                                          ▼
-                                              int_poi_match
-                                 (grid-blocking + Jaro-Winkler + match_status)
-                                                          │
-                                                          ▼
-                              int_poi_attribute_compare
-                                                          │
-                                 ┌────────────────────────┼────────────────────────┐
-                                 ▼                        ▼                        ▼
-                  FACT_DATASET_ATTRIBUTE_QUALITY  FACT_SUPPLIER_ENRICHMENT  FACT_INGESTION_DECISION
-                          (delivery×attribute×date)    (delivery×date, incr.)   (delivery×date)
-                                 ▲                        ▲                        ▲
-                                 └──────────── DIM_SUPPLIER (SCD2), DIM_QUALITY_THRESHOLD (SCD2),
-                                               DIM_MARKET, DIM_ATTRIBUTE, DIM_DATE, DIM_DELIVERY
-```
+![Pipeline architecture](docs/pipeline.png)
 
-Interactive version: [pipeline diagram](https://claude.ai/artifact/54agagfJ7VzCpPMCfTd5He)
+After staging, the pipeline splits into two branches. One checks whether each delivery is well-formed, and
+the other matches supplier places against production. `FACT_INGESTION_DECISION` brings both together and
+gives each delivery one verdict: **ACCEPT, REVIEW or REJECT**.
+
+## Airflow run
+
+The DAG has five tasks: staging, intermediate, snapshots, marts and tests. It is triggered by hand, and the
+last task runs 39 dbt tests.
+
+![Airflow DAG run](docs/airflow_run.png)
+
+## dbt lineage
+
+![dbt lineage graph](docs/dbt_lineage.png)
 
 ## Tech stack
 
@@ -70,9 +54,9 @@ a single flat table or a classic single-fact star schema.
 
 | Fact table | Grain |
 |---|---|
-| `FACT_DATASET_ATTRIBUTE_QUALITY` | delivery × attribute × date |
-| `FACT_SUPPLIER_ENRICHMENT` | delivery × date (incremental) |
-| `FACT_INGESTION_DECISION` | delivery × date |
+| `FACT_DATASET_ATTRIBUTE_QUALITY` | one row per attribute per delivery |
+| `FACT_SUPPLIER_ENRICHMENT` | one row per delivery |
+| `FACT_INGESTION_DECISION` | one row per delivery |
 
 | Dimension | Type |
 |---|---|
@@ -81,7 +65,7 @@ a single flat table or a classic single-fact star schema.
 | `DIM_MARKET` | Seed-based |
 | `DIM_ATTRIBUTE` | Seed-based |
 | `DIM_DATE` | Generated |
-| `DIM_DELIVERY` | Seed/snapshot-based |
+| `DIM_DELIVERY` | Built from delivery metadata, no history |
 
 ## Snowflake & dbt concepts demonstrated
 
@@ -116,7 +100,7 @@ Subquery exclusions use `NOT EXISTS` rather than `NOT IN` — a `NOT IN` subquer
 have.
 
 ### dbt seeds
-Static reference data (`category_map`, `country_state_ref`) is version-controlled as CSV seed files
+Static reference data (`category_map`, `country_state_ref`, `attribute_list`, `quality_threshold`) is version-controlled as CSV seed files
 rather than hardcoded in SQL or loaded as a mutable table, so lookup values are reviewable in a pull
 request like any other code change.
 
@@ -126,16 +110,15 @@ preserving history of attribute changes over time rather than overwriting in pla
 
 ### Materialization strategy
 Models are deliberately mixed: `view` for cheap/small models, `table` for expensive or heavily-reused
-models (safe to rerun — a table materialization drops and recreates, so it's naturally idempotent), and
-`incremental` reserved only for the one model where full-refresh cost is actually prohibitive
-(`FACT_SUPPLIER_ENRICHMENT`) — incremental models carry real risk (partial state, late-arriving data)
-that isn't worth taking on by default.
+models. A table is dropped and recreated on every run, so a rerun never adds rows twice (idempotent). No model
+is `incremental` yet: at this data size a full rebuild is cheap, and incremental models carry real risk
+(partial state, late-arriving data). `FACT_SUPPLIER_ENRICHMENT` would be the first candidate as volume grows.
 
 ### Geographic grid-blocking + Jaro-Winkler matching
-`int_poi_match` pre-filters ~25M possible supplier-to-production pairs down to a few thousand
-geographically-plausible candidates using cheap integer grid-cell equality, before running the more
+`int_poi_match` pre-filters ~25M possible supplier-to-production pairs down to about 10,000
+geographically plausible candidates using cheap integer grid-cell equality, before running the more
 expensive `JAROWINKLER_SIMILARITY` name-scoring function — the standard blocking pattern in entity
-resolution, applied here to deduplicate POIs across supplier catalogs.
+resolution, applied here to match supplier POIs to the production catalog.
 
 ## Repository structure
 
@@ -143,29 +126,42 @@ resolution, applied here to deduplicate POIs across supplier catalogs.
 poi-de-capstone/
 ├── models/
 │   ├── staging/        # silver layer: stg_supplier_a, stg_supplier_b, stg_supplier_base, ...
-│   ├── intermediate/   # int_poi_match, int_poi_attribute_compare
-│   └── marts/          # gold layer: dimensions and fact tables
-├── seeds/               # category_map.csv, country_state_ref.csv
-├── snapshots/            # SCD Type 2 snapshots
-├── tests/                # dbt generic + singular tests
+│   ├── intermediate/   # validation, matching and attribute comparison
+│   └── marts/          # gold layer: 6 dimensions, 3 facts
+├── seeds/               # 4 reference CSVs
+├── snapshots/           # SCD Type 2 snapshots
+├── macros/              # schema naming override
+├── dags/                # Airflow DAG (poi_pipeline.py)
+├── docs/                # diagram and screenshots
 ├── dbt_project.yml
 └── profiles.yml          # gitignored — local Snowflake connection
 ```
 
 ## Setup
 
+The bronze tables must already exist in Snowflake. The scripts that create and load them are not in this
+repo yet.
+
 ```powershell
 git clone https://github.com/reksahB/poi-de-capstone
 cd poi-de-capstone
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install dbt-snowflake
+pip install dbt-core dbt-snowflake
 dbt deps
-dbt seed --profiles-dir .
-dbt run --profiles-dir .
-dbt test --profiles-dir .
+dbt build --profiles-dir .
 ```
+
+`dbt build` runs seeds, models, snapshots and tests in dependency order.
+
+## Known limits
+
+- The data is generated sample data with planted errors, not real supplier data.
+- The raw load and the seeds run outside the Airflow DAG.
+- Snapshot history began after the first deliveries arrived, so the first version of each SCD2 record is dated
+  1900-01-01. This assumes the earliest known value also applied to those deliveries.
 
 ## Author
 
-[Ganpa Bhasker] — Showcasing the responsibilties and 4 years of POI data engineering.
+Ganpa Bhasker. I spent 4 years evaluating supplier POI data quality, and built this project to learn the
+engineering behind that work.
