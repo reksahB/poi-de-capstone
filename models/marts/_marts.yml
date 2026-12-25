@@ -2,6 +2,7 @@ version: 2
 
 models:
   - name: fact_ingestion_decision
+    description: "One row per delivery. Shows the final decision (ACCEPT, REVIEW or REJECT), the reason, and the percentages behind it."
     columns:
       - name: delivery_key
         data_tests:
@@ -40,6 +41,7 @@ models:
                 field: date_key
 
   - name: fact_dataset_attribute_quality
+    description: "One row per attribute per delivery. Shows how many places passed the quality check, the pass percentage, the minimum required, and PASS or FAIL."
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -55,6 +57,7 @@ models:
                 values: ['PASS', 'FAIL']
 
   - name: fact_supplier_enrichment
+    description: "One row per delivery. Shows what the delivery can add to production: new places, and confirmed places that fill missing hours, ratings or phones."
     columns:
       - name: delivery_key
         data_tests:
@@ -87,36 +90,42 @@ models:
                 field: date_key
 
   - name: dim_delivery
+    description: "One row per supplier delivery. Holds the delivery details, such as when it was received,source file name and loaded timestamp."
     columns: 
       - name: delivery_key
         data_tests: 
           - not_null
           - unique        
   - name: dim_supplier
+    description: "One row per version of a supplier (SCD2). A new row is added when the supplier name changes.  additionaly, other details such as supplier_key and when it was received(valid_from), valid_to and Is_current(true/false)."
     columns: 
       - name: supplier_key
         data_tests: 
           - not_null
           - unique 
   - name: dim_market
+    description: "One row per market. Holds the market key, market code and country."
     columns: 
       - name: market_key
         data_tests: 
           - not_null
           - unique
   - name: dim_attribute
+    description: "One row per attribute checked (8 in total). Links each attribute to the name of its pass/fail check. Holds the attribute key, attribute name and  flag as attirbute_ok."
     columns: 
       - name: attribute_key
         data_tests: 
           - not_null
           - unique
   - name: dim_date
+    description: "One row per calendar day, 2024 to 2030. Used to group facts by day, month or year and to spot weekends. Holds the date key, month, year, month number, day Name, is_weekend flag (true/false)  and calender date."
     columns: 
       - name: date_key
         data_tests: 
           - not_null
           - unique
   - name: dim_quality_threshold
+    description: "One row per version of a pass mark, for each supplier and attribute (SCD2). Used to judge a delivery by the pass mark that applied on its received date. attribute threshold value , threshold-key, threshold_id:(supplier_id+attribute_name), supplier_id, attribute_name, min pass pct, (valid_from), valid_to and Is_current(true/false)."
     columns: 
       - name: threshold_key
         data_tests: 
