@@ -85,3 +85,40 @@ models:
               arguments:
                 to: ref('dim_date')
                 field: date_key
+
+  - name: dim_delivery
+    columns: 
+      - name: delivery_key
+        data_tests: 
+          - not_null
+          - unique        
+  - name: dim_supplier
+    columns: 
+      - name: supplier_key
+        data_tests: 
+          - not_null
+          - unique 
+  - name: dim_market
+    columns: 
+      - name: market_key
+        data_tests: 
+          - not_null
+          - unique
+  - name: dim_attribute
+    columns: 
+      - name: attribute_key
+        data_tests: 
+          - not_null
+          - unique
+  - name: dim_date
+    columns: 
+      - name: date_key
+        data_tests: 
+          - not_null
+          - unique
+  - name: dim_quality_threshold
+    columns: 
+      - name: threshold_key
+        data_tests: 
+          - not_null
+          - unique

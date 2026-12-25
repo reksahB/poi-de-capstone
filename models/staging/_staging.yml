@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: stg_supplier_dedup
+    columns:
+      - name: supplier_poi_id
+        data_tests:
+          - unique
+          - not_null
