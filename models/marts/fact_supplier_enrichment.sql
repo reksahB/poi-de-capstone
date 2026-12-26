@@ -1,4 +1,7 @@
-{{ config(materialized='table') }}
+{{ config(
+    materialized = 'incremental',
+    unique_key = 'delivery_key'
+) }}
 
 WITH gaps AS (
      SELECT
@@ -43,3 +46,10 @@ LEFT JOIN  {{ref('dim_date')}} dt ON dt.calendar_date = dd.received_date
 LEFT JOIN  {{ref('dim_supplier')}} s ON dd.supplier_id=s.supplier_id 
 AND dd.received_date >= s.valid_from 
 AND (dd.received_date < s.valid_to OR s.valid_to IS NULL)
+
+{% if is_incremental() %}
+WHERE NOT EXISTS (
+  SELECT 1 FROM {{ this }} e
+ WHERE e.delivery_id = dd.delivery_id
+)
+{% endif %}
