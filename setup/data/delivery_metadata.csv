@@ -1,0 +1,4 @@
+delivery_id,supplier_id,supplier_name,market_code,received_date,source_file_name,load_batch_id
+D1,SUP_A,Supplier A,IN,2026-11-01,supplier_a_delivery_1.jsonl,BATCH_20261101_01
+D2,SUP_A,Supplier A,IN,2026-11-15,supplier_a_delivery_2.jsonl,BATCH_20261115_01
+D3,SUP_B,Supplier B,IN,2026-11-05,supplier_b.csv,BATCH_20261105_01
